@@ -238,3 +238,52 @@ test('an undeclared spec directory is rejected', t => {
   assert.match(result.stderr, /specs\/extra\/spec\.md is not declared/);
   assert.equal(fs.existsSync(f.pendingPath), false);
 });
+
+test('moving an approved spec to another capability directory invalidates approval', t => {
+  const f = setup(t);
+  assert.notEqual(f.request().status, 0);
+  assert.equal(f.approve().status, 0);
+  assert.equal(f.start().status, 0);
+  fs.mkdirSync(join(f.dir, 'specs', 'other'), { recursive: true });
+  fs.renameSync(join(f.dir, 'specs', 'demo', 'spec.md'), join(f.dir, 'specs', 'other', 'spec.md'));
+  assert.equal(f.show().approval.status, 'stale');
+  const result = f.start('--json');
+  assert.notEqual(result.status, 0);
+  assert.equal(readState(f.dir).state, 'executing');
+});
+
+test('execution resync does not renew a stale approval', t => {
+  const f = setup(t);
+  assert.notEqual(f.request().status, 0);
+  assert.equal(f.approve().status, 0);
+  assert.equal(f.start().status, 0);
+  fs.appendFileSync(join(f.dir, 'proposal.md'), '\nNew requested behavior\n');
+  const stale = f.start('--json');
+  assert.notEqual(stale.status, 0);
+  assert.equal(JSON.parse(stale.stdout).approval_status, 'stale');
+  const resync = f.cli('execution', 'resync', f.dir, '--confirm', '--reason', 'nonsemantic correction', '--json');
+  assert.equal(resync.status, 0, resync.stderr);
+  const after = f.start('--json');
+  assert.notEqual(after.status, 0);
+  assert.equal(f.show().approval.status, 'stale');
+});
+
+test('a valid approval enters executing without a second confirmation', t => {
+  const f = setup(t);
+  assert.notEqual(f.request().status, 0);
+  assert.equal(f.approve().status, 0);
+  const started = f.cli('workflow', 'start', f.dir, '--path', 'planned', '--json');
+  assert.equal(started.status, 0, started.stderr);
+  assert.equal(readState(f.dir).state, 'executing');
+  assert.equal(readPlan(f.dir).rationale, 'User approved this plan');
+});
+
+test('an executing change that never had a receipt stays idempotent', t => {
+  const f = setup(t);
+  assert.notEqual(f.request().status, 0);
+  assert.equal(f.approve().status, 0);
+  assert.equal(f.start().status, 0);
+  fs.rmSync(f.approvalPath);
+  const retry = f.cli('workflow', 'start', f.dir, '--path', 'planned', '--json');
+  assert.equal(retry.status, 0, retry.stderr);
+});

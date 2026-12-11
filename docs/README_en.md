@@ -84,9 +84,8 @@ ssf workflow approve changes/add-session-refresh \
   --approval-quote "<the user's exact words>"
 
 ssf workflow start changes/add-session-refresh \
-  --path planned \
-  --confirm \
-  --reason "The user approved the current planning set"
+  --path planned
+# An approval covering the current artifacts is reused; add --reason only to record a specific decision
 
 ssf workflow complete changes/add-session-refresh \
   --verification-command "npm test"

@@ -82,9 +82,8 @@ ssf workflow approve changes/add-session-refresh \
   --approval-quote "<用户批准原话>"
 
 ssf workflow start changes/add-session-refresh \
-  --path planned \
-  --confirm \
-  --reason "用户已批准当前规划集"
+  --path planned
+# 已覆盖当前产物的批准会直接复用；--reason 只在需要记录具体决定时添加
 
 ssf workflow complete changes/add-session-refresh \
   --verification-command "npm test"

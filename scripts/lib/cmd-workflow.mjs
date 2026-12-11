@@ -196,8 +196,8 @@ function refusePlannedStart(dir, state, approval, pending, json) {
     'Show every artifact above to the user and ask for explicit approval of this exact plan.',
     'Only after the user has approved, run:',
     `  ssf workflow approve ${dir} --proposal-hash ${pending.proposal_sha256} --artifacts-hash ${pending.artifacts_hash} --token ${pending.token} --approval-quote "<the user's exact words>"`,
-    'Then rerun:',
-    `  ssf workflow start ${dir} --path planned --confirm --reason "<the user's decision>"`,
+    'Then rerun (the recorded approval is reused; add --reason only to record a specific decision):',
+    `  ssf workflow start ${dir} --path planned [--reason "<the user's decision>"]`,
   );
   const message = lines.join('\n');
   if (json) {
@@ -270,16 +270,27 @@ function start(dir, values) {
     if (mode === 'sdd' && values.mode !== 'sdd' && !existing) throw new Error('Delegation requires explicit selection');
     if (state.workflow_variant === 'planned' && !existing) throw new Error('Authoritative execution plan is missing; recover it instead of discarding approval and review history');
     if (existing && existing.schema_version !== 2) throw new Error('Legacy plan must be revised with its existing commands');
-    const validation = existing ? validatePlan(dir, existing) : null;
-    if (validation?.valid && mode === existing.mode) return print({ ok: true, state: state.state, plan: existing }, values.json);
-    if (validation?.failures.some(failure => !/artifacts hash mismatch|contract hash mismatch/.test(failure))) throw new Error('Plan evidence is invalid; recover it instead of resetting review history');
     const approval = inspectApproval(dir);
+    const validation = existing ? validatePlan(dir, existing) : null;
+    if (validation?.valid && mode === existing.mode) {
+      if (approval.status === 'valid') {
+        return print({ ok: true, state: state.state, plan: existing }, values.json);
+      }
+      // A change that entered executing before approval receipts existed stays
+      // idempotent. A stale or tampered receipt must never reuse this shortcut:
+      // execution resync refreshes the plan hash, not the user's approval.
+      if (approval.status === 'missing' && ['executing', 'debugging'].includes(state.state)) {
+        return print({ ok: true, state: state.state, plan: existing }, values.json);
+      }
+    }
+    if (validation?.failures.some(failure => !/artifacts hash mismatch|contract hash mismatch/.test(failure))) throw new Error('Plan evidence is invalid; recover it instead of resetting review history');
     if (approval.status !== 'valid') {
       const pending = ensurePendingApproval(dir, { minimalPlan: values['minimal-plan'] });
       return refusePlannedStart(dir, state, approval, pending, values.json);
     }
-    if (!values.confirm) throw new Error('A matching user approval is recorded; rerun workflow start with --confirm --reason to enter executing');
-    const reason = safeText(values.reason, '--reason');
+    const reason = values.reason === undefined
+      ? approval.receipt.approval_quote
+      : safeText(values.reason, '--reason');
     state.workflow = 'full'; state.workflow_variant = 'planned';
     // Construct before mutating state. The persisted plan holds the one approval
     // and derives the serial task list directly from tasks.md.
@@ -661,7 +672,7 @@ function fail(message, exitCode) {
 }
 
 function printHelp() {
-  console.log('New tasks: ssf workflow start <dir> --path direct --scope <request> | --path planned [--minimal-plan <description>] [--confirm --reason <decision>] [--mode sdd]\nApprove planned: ssf workflow approve <dir> --proposal-hash <sha256> [--artifacts-hash <sha256>] --token <token> --approval-quote "<user words>"\nComplete: ssf workflow complete <dir> --verification-command <command> | --accept-risk --confirm --reason <decision>\nThe following commands are legacy compatibility:');
+  console.log('New tasks: ssf workflow start <dir> --path direct --scope <request> | --path planned [--minimal-plan <description>] [--confirm] [--reason <decision>] [--mode sdd]\nApprove planned: ssf workflow approve <dir> --proposal-hash <sha256> [--artifacts-hash <sha256>] --token <token> --approval-quote "<user words>"\nComplete: ssf workflow complete <dir> --verification-command <command> | --accept-risk --confirm --reason <decision>\nThe following commands are legacy compatibility:');
   console.log(`Usage:
   ssf workflow recommend <change-dir> [--task-count <n>] [--file-count <n>] [--config-doc-only yes|no|unknown] [--schema-api-change yes|no|unknown] [--new-module yes|no|unknown] [--behavioral-constraint-change yes|no] [--cross-module-change yes|no] [--uncertainty low|high|unknown] [--request-kind standard|incident] [--affected-path <path>] [--production-behavior yes|no|unknown] [--public-boundary yes|no|unknown] [--installer yes|no|unknown] [--state-machine yes|no|unknown] [--external-side-effect yes|no|unknown] [--data-permission-config-semantics yes|no|unknown] [--expected-behavior-clear yes|no|unknown] [--verification-reproducible yes|no|unknown] [--impact-paths-complete yes|no|unknown] [--json]
   ssf workflow approve <change-dir> --proposal-hash <sha256> [--artifacts-hash <sha256>] --token <token> --approval-quote <user words> [--json]\n  ssf workflow select <change-dir> --mode full|hotfix|tweak|quick|lightweight --confirm --reason <text> [--scope-confirmation <text>] [--acknowledge-recommendation] [--verification tdd|new-test|bounded] [--json]
