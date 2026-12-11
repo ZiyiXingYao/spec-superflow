@@ -31,7 +31,7 @@ v2 删除新任务的模式问卷和手写 `execution-contract.md`，一份执�
 | 旧默认 | v2 默认 |
 |---|---|
 | 五种路径选择 | `direct` 或 `planned` |
-| 四份规划文档 + 手写契约 | `proposal.md` + `tasks.md`；spec/design 按需 |
+| 四份规划文档 + 手写契约 | proposal/design/tasks + 每个声明能力的 delta spec；不写契约 |
 | 逐阶段确认 | planned 只确认一次具体计划 |
 | SDD/子代理和逐任务审查 | 当前会话执行 + 最终审查 |
 | 自动 worktree | 当前目录特性分支；worktree 显式启用 |
@@ -60,32 +60,37 @@ ssf workflow complete changes/fix-login-timeout \
   --verification-command "npm test"
 ```
 
-范围需要先对齐时，创建两份短文档：
+范围需要先对齐时，创建完整规划集：
 
 ```text
 changes/add-session-refresh/
-├── proposal.md   # 目标、边界、验收、风险
-└── tasks.md      # 有序 checkbox 任务及每项完成后的检查结果
+├── proposal.md              # 目标、边界、验收、风险
+├── design.md                # 技术决策与「受影响能力」清单
+├── specs/add-session/spec.md # design 声明的每个能力一份 delta spec
+└── tasks.md                 # 有序 checkbox 任务及每项完成后的检查结果
 ```
 
-先登记待批准单，把当前 `proposal.md` 展示给用户；用户明确批准后再记录回执并进入执行：
+先登记待批准单，把所有规划产物展示给用户；用户明确批准后再记录回执并进入执行：
 
 ```bash
 ssf workflow start changes/add-session-refresh --path planned
-# 输出 proposal hash 与 token；确认用户已看过当前 proposal.md 后再执行 approve
+# 输出逐文件 hash、artifacts hash 与 token；确认用户已看过所有规划产物后再 approve
 ssf workflow approve changes/add-session-refresh \
   --proposal-hash "<proposal sha256>" \
+  --artifacts-hash "<artifacts sha256>" \
   --token "<pending token>" \
   --approval-quote "<用户批准原话>"
 
 ssf workflow start changes/add-session-refresh \
   --path planned \
   --confirm \
-  --reason "用户已批准当前 proposal.md 与 tasks.md"
+  --reason "用户已批准当前规划集"
 
 ssf workflow complete changes/add-session-refresh \
   --verification-command "npm test"
 ```
+
+纯文档、配置或工具改动没有行为变化时，可用 `--minimal-plan "<一句话改动描述>"` 豁免 design/spec；描述会写入待批准单和回执并展示给用户，不会静默豁免。
 
 批准后修改 `proposal.md`、`tasks.md`、specs 或 design 会使回执失效，必须重新展示并重新批准。
 
@@ -104,9 +109,10 @@ ssf workflow complete changes/add-session-refresh \
 适合跨模块、公共接口、数据语义、安装器或状态机等需要先对齐的改动。
 
 - `proposal.md`：目标、非目标、验收条件、主要风险。
+- `design.md`：技术取舍，以及 `## 受影响能力（Affected Capabilities）` 清单。
+- `specs/<capability>/spec.md`：design 声明的每个受影响能力都必须有一份，且与清单一一对应。
 - `tasks.md`：唯一编号的 checkbox 任务，每项写清完成条件和检查结果。
-- `specs/`：行为约束或发布基线需要更新时添加。
-- `design.md`：存在真实技术取舍时添加。
+- `design.md`/`specs/` 缺一不可；只有纯文档、配置或工具改动才用 `--minimal-plan "<描述>"` 显式豁免。
 
 实现默认在当前会话串行完成，最后审查完整 Git range。失败审查必须使用稳定 issue ID；同一问题连续三次仍未解决时才进入人工裁决，不把无关问题累计成死循环。
 
@@ -118,7 +124,7 @@ Skill 是按需加载的职责模块，不是每次都要走完的九个阶段�
 |---|---|---|
 | `workflow-start` | 识别新任务或恢复已有 change，选择 `direct` / `planned` 并建立执行上下文 | 显式启用 spec-superflow 时的入口；普通编码会话不自动激活 |
 | `need-explorer` | 澄清问题、范围、非目标和成功标准，比较可选方案 | 需求模糊或需要先做取舍时按需使用 |
-| `spec-writer` | 编写 `proposal.md` 与 `tasks.md`；只在需要时增加 specs/design | `planned` 路径需要形成可批准计划时使用 |
+| `spec-writer` | 按 `templates/` 编写 proposal/design/specs/tasks；禁止参照历史 change 格式 | `planned` 路径需要形成可批准计划时使用 |
 | `build-executor` | 按已授权范围实现、运行相关验证并记录必要进度 | `direct` 和已批准的 `planned` 都进入这里；默认当前会话连续执行 |
 | `bug-investigator` | 复现问题、追踪根因、验证最小修复，避免试错循环 | 执行中遇到缺陷或测试失败时调用；新任务仍停留在 `executing` |
 | `code-reviewer` | 审查完整 Git range，验证范围、正确性和实现质量 | Native 默认只做一次最终审查；逐波审查仅在显式选择时使用 |

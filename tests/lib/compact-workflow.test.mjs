@@ -27,7 +27,7 @@ function setup(t) {
   };
   const start = (...args) => {
     // Register the plan and record the user's approval before entering executing.
-    cli('workflow', 'start', dir, '--path', 'planned');
+    cli('workflow', 'start', dir, '--path', 'planned', '--minimal-plan', 'compact workflow regression fixture');
     if (fs.existsSync(pendingPath)) approve();
     return cli('workflow', 'start', dir, '--path', 'planned', '--confirm', '--reason', 'User approved this plan', ...args);
   };

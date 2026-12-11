@@ -33,6 +33,9 @@ function developTrunkFixture(t) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(join(dir, 'tasks.md'), '# Tasks\n\n- [ ] 1 do the work\n');
   fs.writeFileSync(join(dir, 'proposal.md'), '# Proposal\n\n## Why\n\nTrunk-branch review-anchor regression coverage.\n\n## What Changes\n\n- Record the start anchor and use it for the final review range.\n');
+  fs.mkdirSync(join(dir, 'specs', 'demo'), { recursive: true });
+  fs.writeFileSync(join(dir, 'design.md'), '# Design\n\n## 受影响能力（Affected Capabilities）\n\n- `demo`\n');
+  fs.writeFileSync(join(dir, 'specs', 'demo', 'spec.md'), '# Spec\n\n## ADDED Requirements\n\n### Requirement: demo\n\nThe system SHALL demo.\n');
   const commit = (name, content) => {
     fs.writeFileSync(join(root, name), content);
     git('add', '-A');

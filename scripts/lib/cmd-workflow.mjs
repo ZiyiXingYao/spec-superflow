@@ -51,6 +51,8 @@ const OPTIONS = {
   confirm: { type: 'boolean', default: false },
   reason: { type: 'string' },
   'proposal-hash': { type: 'string' },
+  'artifacts-hash': { type: 'string' },
+  'minimal-plan': { type: 'string' },
   token: { type: 'string' },
   'approval-quote': { type: 'string' },
   'scope-confirmation': { type: 'string' },
@@ -149,7 +151,13 @@ function approve(dir, values) {
   const token = safeText(values.token, '--token');
   if (!/^[0-9a-f]{32,128}$/i.test(token)) throw new UsageError('--token must be the token printed by workflow start');
   const quote = safeText(values['approval-quote'], '--approval-quote');
-  const receipt = recordApproval(dir, { proposalHash, token, quote });
+  const artifactsHash = values['artifacts-hash'] === undefined
+    ? null
+    : safeText(values['artifacts-hash'], '--artifacts-hash');
+  if (artifactsHash !== null && !/^sha256:[0-9a-f]{64}$/i.test(artifactsHash)) {
+    throw new UsageError('--artifacts-hash must be sha256:<64 hex characters>');
+  }
+  const receipt = recordApproval(dir, { proposalHash, artifactsHash, token, quote });
   return print({
     ok: true,
     source: 'user-approval',
@@ -157,6 +165,8 @@ function approve(dir, values) {
     artifacts_hash: receipt.artifacts_hash,
     approval_quote: receipt.approval_quote,
     approved_at: receipt.approved_at,
+    minimal_plan: receipt.minimal_plan,
+    minimal_plan_description: receipt.minimal_plan_description,
   }, values.json);
 }
 
@@ -169,14 +179,27 @@ function refusePlannedStart(dir, state, approval, pending, json) {
     : approval.status === 'invalid'
       ? `The recorded approval is invalid (${approval.failures.join('; ')}).`
       : 'The user approval of this concrete plan is not recorded.';
-  const message = [
+  const artifacts = Array.isArray(pending.artifacts) ? pending.artifacts : [];
+  const lines = [
     `Planned execution is blocked. ${detail}`,
-    `Show ${join(dir, 'proposal.md')} (proposal sha256 ${pending.proposal_sha256}) to the user and ask for explicit approval of the current plan and tasks.`,
+    'Required planning set: proposal.md, design.md, tasks.md, and one non-empty specs/<capability>/spec.md for every capability declared in design.md.',
+    'Planning artifacts (sha256):',
+    ...(artifacts.length
+      ? artifacts.map(artifact => `  ${artifact.path}  ${artifact.sha256 ?? '(missing)'}`)
+      : [`  proposal.md  ${pending.proposal_sha256}`]),
+    `Artifacts sha256: ${pending.artifacts_hash}`,
+  ];
+  if (pending.minimal_plan === true) {
+    lines.push(`Minimal plan (explicit opt-out): ${pending.minimal_plan_description}`);
+  }
+  lines.push(
+    'Show every artifact above to the user and ask for explicit approval of this exact plan.',
     'Only after the user has approved, run:',
-    `  ssf workflow approve ${dir} --proposal-hash ${pending.proposal_sha256} --token ${pending.token} --approval-quote "<the user's exact words>"`,
+    `  ssf workflow approve ${dir} --proposal-hash ${pending.proposal_sha256} --artifacts-hash ${pending.artifacts_hash} --token ${pending.token} --approval-quote "<the user's exact words>"`,
     'Then rerun:',
     `  ssf workflow start ${dir} --path planned --confirm --reason "<the user's decision>"`,
-  ].join('\n');
+  );
+  const message = lines.join('\n');
   if (json) {
     console.log(JSON.stringify({
       ok: false,
@@ -185,6 +208,10 @@ function refusePlannedStart(dir, state, approval, pending, json) {
       approval_status: approval.status,
       proposal_sha256: pending.proposal_sha256,
       artifacts_hash: pending.artifacts_hash,
+      capabilities: pending.capabilities ?? [],
+      artifacts,
+      minimal_plan: pending.minimal_plan === true,
+      minimal_plan_description: pending.minimal_plan_description ?? null,
       approval_token: pending.token,
       pending_approval: join('.superpowers', 'sdd', 'approval-pending.json'),
       message,
@@ -248,7 +275,7 @@ function start(dir, values) {
     if (validation?.failures.some(failure => !/artifacts hash mismatch|contract hash mismatch/.test(failure))) throw new Error('Plan evidence is invalid; recover it instead of resetting review history');
     const approval = inspectApproval(dir);
     if (approval.status !== 'valid') {
-      const pending = ensurePendingApproval(dir);
+      const pending = ensurePendingApproval(dir, { minimalPlan: values['minimal-plan'] });
       return refusePlannedStart(dir, state, approval, pending, values.json);
     }
     if (!values.confirm) throw new Error('A matching user approval is recorded; rerun workflow start with --confirm --reason to enter executing');
@@ -485,6 +512,14 @@ function showPlanned(changeDir, state, json) {
     `Proposal sha256: ${approval.proposal_sha256}`,
     `Artifacts sha256: ${approval.artifacts_hash}`,
   ];
+  if (approval.minimal_plan) lines.push(`Minimal plan: ${approval.minimal_plan_description}`);
+  if (approval.capabilities.length) lines.push(`Affected capabilities: ${approval.capabilities.join(', ')}`);
+  if (approval.artifacts.length) {
+    lines.push('Artifacts:');
+    for (const artifact of approval.artifacts) {
+      lines.push(`  ${artifact.path}  ${artifact.sha256 ?? '(missing)'}`);
+    }
+  }
   if (approval.approval_quote) lines.push(`Approval quote: ${approval.approval_quote}`);
   if (approval.approved_at) lines.push(`Approved at: ${approval.approved_at}`);
   if (approval.failures.length) lines.push(`Approval failures: ${approval.failures.join('; ')}`);
@@ -626,10 +661,10 @@ function fail(message, exitCode) {
 }
 
 function printHelp() {
-  console.log('New tasks: ssf workflow start <dir> --path direct --scope <request> | --path planned [--confirm --reason <decision>] [--mode sdd]\nApprove planned: ssf workflow approve <dir> --proposal-hash <sha256> --token <token> --approval-quote "<user words>"\nComplete: ssf workflow complete <dir> --verification-command <command> | --accept-risk --confirm --reason <decision>\nThe following commands are legacy compatibility:');
+  console.log('New tasks: ssf workflow start <dir> --path direct --scope <request> | --path planned [--minimal-plan <description>] [--confirm --reason <decision>] [--mode sdd]\nApprove planned: ssf workflow approve <dir> --proposal-hash <sha256> [--artifacts-hash <sha256>] --token <token> --approval-quote "<user words>"\nComplete: ssf workflow complete <dir> --verification-command <command> | --accept-risk --confirm --reason <decision>\nThe following commands are legacy compatibility:');
   console.log(`Usage:
   ssf workflow recommend <change-dir> [--task-count <n>] [--file-count <n>] [--config-doc-only yes|no|unknown] [--schema-api-change yes|no|unknown] [--new-module yes|no|unknown] [--behavioral-constraint-change yes|no] [--cross-module-change yes|no] [--uncertainty low|high|unknown] [--request-kind standard|incident] [--affected-path <path>] [--production-behavior yes|no|unknown] [--public-boundary yes|no|unknown] [--installer yes|no|unknown] [--state-machine yes|no|unknown] [--external-side-effect yes|no|unknown] [--data-permission-config-semantics yes|no|unknown] [--expected-behavior-clear yes|no|unknown] [--verification-reproducible yes|no|unknown] [--impact-paths-complete yes|no|unknown] [--json]
-  ssf workflow approve <change-dir> --proposal-hash <sha256> --token <token> --approval-quote <user words> [--json]\n  ssf workflow select <change-dir> --mode full|hotfix|tweak|quick|lightweight --confirm --reason <text> [--scope-confirmation <text>] [--acknowledge-recommendation] [--verification tdd|new-test|bounded] [--json]
+  ssf workflow approve <change-dir> --proposal-hash <sha256> [--artifacts-hash <sha256>] --token <token> --approval-quote <user words> [--json]\n  ssf workflow select <change-dir> --mode full|hotfix|tweak|quick|lightweight --confirm --reason <text> [--scope-confirmation <text>] [--acknowledge-recommendation] [--verification tdd|new-test|bounded] [--json]
   ssf workflow accept <change-dir> --source direct-request [--verification tdd|new-test|bounded] [--json]
   ssf workflow evidence <change-dir> --focused-review <summary> --verification-command <command> --verification-result pass [--json]
   ssf workflow escalate <change-dir> --reason <discovered-risk> [--json]

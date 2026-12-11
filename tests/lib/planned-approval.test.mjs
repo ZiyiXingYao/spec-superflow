@@ -22,6 +22,9 @@ function setup(t) {
   const dir = join(root, 'changes', 'demo');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(join(dir, 'proposal.md'), '# Proposal\n\n## Why\n\nApproval gate regression coverage.\n\n## What Changes\n\n- Require a recorded user approval.\n');
+  fs.mkdirSync(join(dir, 'specs', 'demo'), { recursive: true });
+  fs.writeFileSync(join(dir, 'design.md'), '# Design\n\n## 受影响能力（Affected Capabilities）\n\n- `demo`\n\n## 已知事实\n\n- Regression fixture.\n');
+  fs.writeFileSync(join(dir, 'specs', 'demo', 'spec.md'), '# Spec\n\n## ADDED Requirements\n\n### Requirement: demo\n\nThe system SHALL demo.\n\n#### Scenario: demo\n\n- **WHEN** a\n- **THEN** b\n');
   fs.writeFileSync(join(dir, 'tasks.md'), '# Tasks\n\n- [ ] 1 Implement the gate; prove using tests\n');
   const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
   const pendingPath = join(dir, '.superpowers', 'sdd', 'approval-pending.json');
@@ -151,4 +154,87 @@ test('an already executing planned change stays idempotent but a missing plan st
   fs.rmSync(join(f.dir, '.superpowers', 'sdd', 'execution-plan.json'));
   assert.notEqual(f.start().status, 0);
   assert.equal(readState(f.dir).state, 'executing');
+});
+
+test('planned start rejects a proposal-only plan before writing a pending request', t => {
+  const f = setup(t);
+  fs.rmSync(join(f.dir, 'design.md'));
+  fs.rmSync(join(f.dir, 'specs'), { recursive: true, force: true });
+  const result = f.request();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /design\.md/);
+  assert.match(result.stderr, /--minimal-plan/);
+  assert.equal(fs.existsSync(f.pendingPath), false);
+});
+
+test('the approval request names every artifact and its hash', t => {
+  const f = setup(t);
+  const result = f.request();
+  assert.notEqual(result.status, 0);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.minimal_plan, false);
+  assert.deepEqual(output.artifacts.map(artifact => artifact.path), [
+    'proposal.md', 'design.md', 'specs/demo/spec.md', 'tasks.md',
+  ]);
+  for (const artifact of output.artifacts) assert.match(artifact.sha256, /^sha256:[0-9a-f]{64}$/);
+  assert.match(output.message, /design\.md/);
+  assert.match(output.message, /specs\/demo\/spec\.md/);
+  assert.match(output.message, /tasks\.md/);
+  assert.match(output.message, /Artifacts sha256:/);
+});
+
+test('minimal plan requires a description and records the opt-out', t => {
+  const f = setup(t);
+  fs.rmSync(join(f.dir, 'design.md'));
+  fs.rmSync(join(f.dir, 'specs'), { recursive: true, force: true });
+  const empty = f.cli('workflow', 'start', f.dir, '--path', 'planned', '--minimal-plan', '   ', '--json');
+  assert.notEqual(empty.status, 0);
+  assert.equal(fs.existsSync(f.pendingPath), false);
+  const result = f.cli('workflow', 'start', f.dir, '--path', 'planned',
+    '--minimal-plan', 'docs-only wording fix', '--json');
+  assert.notEqual(result.status, 0);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.minimal_plan, true);
+  assert.equal(output.minimal_plan_description, 'docs-only wording fix');
+  assert.equal(f.pending().minimal_plan, true);
+  assert.equal(f.pending().minimal_plan_description, 'docs-only wording fix');
+  assert.equal(f.approve().status, 0);
+  assert.equal(f.start().status, 0);
+  const shown = f.show();
+  assert.equal(shown.approval.status, 'valid');
+  assert.equal(shown.approval.minimal_plan, true);
+  assert.equal(shown.approval.minimal_plan_description, 'docs-only wording fix');
+});
+
+test('approve rejects an artifacts hash that differs from the request', t => {
+  const f = setup(t);
+  assert.notEqual(f.request().status, 0);
+  const record = f.pending();
+  const result = f.cli('workflow', 'approve', f.dir,
+    '--proposal-hash', record.proposal_sha256,
+    '--artifacts-hash', `sha256:${'0'.repeat(64)}`,
+    '--token', record.token, '--approval-quote', 'Approved', '--json');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /--artifacts-hash/);
+  assert.equal(fs.existsSync(f.approvalPath), false);
+});
+
+test('a declared capability without its spec is rejected', t => {
+  const f = setup(t);
+  fs.writeFileSync(join(f.dir, 'design.md'),
+    '# Design\n\n## 受影响能力（Affected Capabilities）\n\n- `demo`\n- `other`\n');
+  const result = f.request();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /specs\/other\/spec\.md/);
+  assert.equal(fs.existsSync(f.pendingPath), false);
+});
+
+test('an undeclared spec directory is rejected', t => {
+  const f = setup(t);
+  fs.mkdirSync(join(f.dir, 'specs', 'extra'), { recursive: true });
+  fs.writeFileSync(join(f.dir, 'specs', 'extra', 'spec.md'), '# Spec\n');
+  const result = f.request();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /specs\/extra\/spec\.md is not declared/);
+  assert.equal(fs.existsSync(f.pendingPath), false);
 });
