@@ -72,11 +72,11 @@ changes/add-session-refresh/
 └── tasks.md                  # ordered checkbox tasks and the check result for each task
 ```
 
-Register the plan, show every planning artifact to the user, and only after their explicit approval record the receipt and start:
+Register the plan, then show each artifact's path, per-file SHA-256, the combined hash and a 3-5 line summary to the user; do not paste full contents unless the user asks. Only after explicit approval record the receipt and start:
 
 ```bash
 ssf workflow start changes/add-session-refresh --path planned
-# Prints per-file hashes, the artifacts hash and token; approve only after the user has seen every artifact
+# Prints per-file hashes, the artifacts hash and token; approve only after the user has seen every artifact path and summary (full text on request)
 ssf workflow approve changes/add-session-refresh \
   --proposal-hash "<proposal sha256>" \
   --artifacts-hash "<artifacts sha256>" \
@@ -93,7 +93,7 @@ ssf workflow complete changes/add-session-refresh \
 
 A docs, config or tooling-only change without behavior changes may use `--minimal-plan "<one-line description>"`; the description is recorded in the pending request and receipt and shown to the user, never silently applied.
 
-Editing `proposal.md`, `tasks.md`, specs or design after approval invalidates the receipt; show the changed plan and approve again.
+Editing `proposal.md`, `tasks.md`, specs or design after approval invalidates the receipt; show the changed paths, hashes and summary, then approve again.
 
 Planned work defaults to an `inline + final` execution plan. Add `--mode sdd` only when delegation is wanted. Run `ssf isolate <dir> --worktree` only when the change needs a separate checkout.
 

@@ -193,7 +193,8 @@ function refusePlannedStart(dir, state, approval, pending, json) {
     lines.push(`Minimal plan (explicit opt-out): ${pending.minimal_plan_description}`);
   }
   lines.push(
-    'Show every artifact above to the user and ask for explicit approval of this exact plan.',
+    'Show the artifact paths and hashes above plus a 3-5 line summary of each; print full contents only if the user asks.',
+    'Ask for explicit approval of this exact plan.',
     'Only after the user has approved, run:',
     `  ssf workflow approve ${dir} --proposal-hash ${pending.proposal_sha256} --artifacts-hash ${pending.artifacts_hash} --token ${pending.token} --approval-quote "<the user's exact words>"`,
     'Then rerun (the recorded approval is reused; add --reason only to record a specific decision):',

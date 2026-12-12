@@ -181,6 +181,10 @@ test('the approval request names every artifact and its hash', t => {
   assert.match(output.message, /specs\/demo\/spec\.md/);
   assert.match(output.message, /tasks\.md/);
   assert.match(output.message, /Artifacts sha256:/);
+  assert.match(output.message, /artifact paths and hashes/i);
+  assert.match(output.message, /3-5 line summary/i);
+  assert.match(output.message, /full contents only if the user asks/i);
+  assert.doesNotMatch(output.message, /Show every artifact/);
 });
 
 test('minimal plan requires a description and records the opt-out', t => {

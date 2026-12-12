@@ -70,11 +70,11 @@ changes/add-session-refresh/
 └── tasks.md                 # 有序 checkbox 任务及每项完成后的检查结果
 ```
 
-先登记待批准单，把所有规划产物展示给用户；用户明确批准后再记录回执并进入执行：
+先登记待批准单，把各产物的路径、逐文件 sha256、组合哈希和每份 3–5 行要点展示给用户（不要在对话里粘贴全文，用户要求时再贴）；用户明确批准后再记录回执并进入执行：
 
 ```bash
 ssf workflow start changes/add-session-refresh --path planned
-# 输出逐文件 hash、artifacts hash 与 token；确认用户已看过所有规划产物后再 approve
+# 输出逐文件 hash、artifacts hash 与 token；确认用户已看过产物路径与要点后再 approve（全文按需）
 ssf workflow approve changes/add-session-refresh \
   --proposal-hash "<proposal sha256>" \
   --artifacts-hash "<artifacts sha256>" \
@@ -91,7 +91,7 @@ ssf workflow complete changes/add-session-refresh \
 
 纯文档、配置或工具改动没有行为变化时，可用 `--minimal-plan "<一句话改动描述>"` 豁免 design/spec；描述会写入待批准单和回执并展示给用户，不会静默豁免。
 
-批准后修改 `proposal.md`、`tasks.md`、specs 或 design 会使回执失效，必须重新展示并重新批准。
+批准后修改 `proposal.md`、`tasks.md`、specs 或 design 会使回执失效，必须重新展示变更后的路径、哈希与要点并重新批准。
 
 `planned` 默认生成 `inline + final` 执行计划。只有明确需要委派时才增加 `--mode sdd`；只有确实需要独立目录时才运行 `ssf isolate <dir> --worktree`。
 
